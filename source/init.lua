@@ -68,7 +68,16 @@ local context = {
 	end,
 }
 
-local gameScript = fetchModule("games/" .. tostring(placeId) .. ".lua")
+local path = "games/" .. tostring(placeId) .. ".lua"
+local gameScript, err = fetchModule(path)
+
+print("[FRobloxHub] Place ID:", placeId)
+print("[FRobloxHub] URL:", baseUrl .. path)
+print("[FRobloxHub] Module type:", typeof(gameScript))
+
+if err then
+	warn("[FRobloxHub] Load error:", err)
+end
 local config = nil
 if typeof(gameScript) == "function" then
 	local ok, result = pcall(gameScript, context)
