@@ -1,4 +1,4 @@
-local baseUrl = "https://localhost:3332/FRobloxHub/"
+local baseUrl = "https://raw.githubusercontent.com/uygvghgh/FROBLOXHUB/refs/heads/main/source/"
 local toggleKey = Enum.KeyCode.RightControl
 local forcePlaceId = nil
 
