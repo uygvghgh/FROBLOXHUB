@@ -1,4 +1,4 @@
-local OrionLib = loadstring(game:HttpGet("https://localhost:3332/FRobloxHub/lib.lua"))()
+local OrionLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/uygvghgh/FROBLOXHUB/refs/heads/main/source/lib.lua"))()
 
 local userInput = game:GetService("UserInputService")
 local coreGui = game:GetService("CoreGui")
