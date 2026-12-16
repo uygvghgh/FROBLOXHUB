@@ -1,4 +1,3 @@
---gu
 return function(ctx)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -163,40 +162,6 @@ return function(ctx)
 
             if prompt == "treadmillTap" then
                 tap()
-            end
-        end)
-    end
-
-    setupSkillcheck()
-
-    task.spawn(function()
-                    -- Small delay to ensure UI is ready
-                    task.wait(0.05)
-                    
-                    -- Send initial trigger
-                    pcall(skillcheck.FireServer, skillcheck, true)
-                    task.wait(0.01)
-                    
-                    -- Execute visual interaction
-                    handleSkillCheck(skType)
-                    
-                    task.wait(0.01)
-                    pcall(skillcheck.FireServer, skillcheck, "Perfect")
-                    task.wait(0.01)
-                    pcall(skillcheck.FireServer, skillcheck, 1)
-                end)
-            end)
-        end
-
-        -- Fallback UI-based detection loop if events are missed
-        local lastDetectedType = nil
-        RunService.Heartbeat:Connect(function()
-            if not state.autoSkillcheck then return end
-            
-            local detected = detectSkillCheckType()
-            if detected ~= lastDetectedType then
-                lastDetectedType = detected
-                state.currentSkillCheckType = detected
             end
         end)
     end
