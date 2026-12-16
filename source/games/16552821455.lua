@@ -1,3 +1,4 @@
+--hi
 return function(ctx)
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,10 +11,8 @@ return function(ctx)
 		autoGens = false,
 		autoSkillcheck = false,
 		autoTeleport = true,
-		skillcheckBound = false,
 		genTimeout = 60,
-		currentSkillCheckType = nil,
-		lastSkillCheckTime = 0,
+		skillcheckBound = false,
 	}
 
 	local function getRoot()
@@ -26,9 +25,13 @@ return function(ctx)
 		return room and room:FindFirstChild("Generators")
 	end
 
+	local function getPromptPart(gen)
+		return gen:FindFirstChild("Prompt")
+	end
+
 	local function getPrompt(gen)
-		local p = gen:FindFirstChild("Prompt")
-		local att = p and p:FindFirstChild("Attachment")
+		local obj = getPromptPart(gen)
+		local att = obj and obj:FindFirstChild("Attachment")
 		return att and att:FindFirstChildOfClass("ProximityPrompt")
 	end
 
@@ -63,101 +66,44 @@ return function(ctx)
 		return false
 	end
 
-	local function getTp(gen)
-		local movement = gen:GetAttribute("MinigameType") == "MovementTreadmill"
-		local folder
-
-		if movement then
-			folder = gen:FindFirstChild("TreadmillTeleportPositions")
-				or gen:FindFirstChild("TeleportPositions")
-		else
-			folder = gen:FindFirstChild("TeleportPositions")
-		end
-
-		if folder then
-			for _, v in ipairs(folder:GetChildren()) do
-				if v:IsA("BasePart") then
-					return v
-				end
-			end
-		end
-
-		return gen:FindFirstChild("Prompt")
-	end
-
 	local function teleportTo(gen)
 		local root = getRoot()
-		local pos = getTp(gen)
+		local obj = getPromptPart(gen)
+		if not root or not obj then return end
 
-		if not root or not pos then return false end
-
-		root.CFrame = pos.CFrame + Vector3.new(0, 3, 0)
+		root.CFrame = obj.CFrame * CFrame.new(0, 0, 3)
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
-
-		return true
 	end
 
-	local function firePrompt(gen)
+	local function startGen(gen)
+		if isFinished(gen) then return false end
+
+		if state.autoTeleport then
+			teleportTo(gen)
+			task.wait(.15)
+		end
+
 		local pp = getPrompt(gen)
 		if not pp or not pp.Enabled then return false end
 
-		if fireproximityprompt then
-			fireproximityprompt(pp)
-		else
-			pp:InputHoldBegin()
-			task.wait(pp.HoldDuration + .05)
-			pp:InputHoldEnd()
-		end
-
+		fireproximityprompt(pp)
 		return true
 	end
 
 	local function processGenerator(gen)
-		if isFinished(gen) or isBusy(gen) then return false end
+		if isFinished(gen) or isBusy(gen) then return end
+		if not startGen(gen) then return end
 
-		if state.autoTeleport then
-			teleportTo(gen)
-			task.wait(.25)
-		end
+		local started = os.clock()
 
-		if isFinished(gen) then return false end
-		if not firePrompt(gen) then return false end
-
-		local start = os.clock()
-
-		while state.autoGens and gen.Parent and os.clock() - start < state.genTimeout do
+		while state.autoGens and gen.Parent and os.clock() - started < state.genTimeout do
 			if isFinished(gen) then
-				return true
+				return
 			end
 
-			local stats = gen:FindFirstChild("Stats")
-
-			if stats then
-				local ours = false
-				local someone = false
-
-				for i = 1, 8 do
-					local name = i == 1 and "ActivePlayer" or "ActivePlayer" .. i
-					local v = stats:FindFirstChild(name)
-
-					if v and v.Value then
-						someone = true
-						if v.Value == plr.Character then
-							ours = true
-						end
-					end
-				end
-
-				if someone and not ours then
-					return false
-				end
-			end
-
-			task.wait(.15)
+			task.wait(.2)
 		end
-
-		return false
 	end
 
 	local HudPort = require(ReplicatedStorage.SharedUtils.HudPort)
@@ -183,14 +129,11 @@ return function(ctx)
 			local judge = skillchecks:get("horizontalJudge")
 			local prompt = skillchecks:get("promptType")
 
-			state.currentSkillCheckType = prompt
-
 			if horizontal and judge then
 				local good, great = judge()
 
 				if great and not tapping then
 					tapping = true
-					state.lastSkillCheckTime = os.clock()
 					skillchecks:fire("tap")
 				elseif not great then
 					tapping = false
@@ -209,73 +152,67 @@ return function(ctx)
 
 	task.spawn(function()
 		while true do
-			task.wait(.3)
+			if state.autoGens then
+				local gens = getGenerators()
+				local root = getRoot()
 
-			if not state.autoGens then
-				continue
-			end
+				if gens and root then
+					local closest
+					local dist = math.huge
 
-			local gens = getGenerators()
-			if not gens then
-				continue
-			end
+					for _, gen in ipairs(gens:GetChildren()) do
+						if gen:IsA("Model") and not isFinished(gen) and not isBusy(gen) then
+							local obj = getPromptPart(gen)
 
-			local root = getRoot()
-			local closest
-			local dist = math.huge
+							if obj then
+								local d = (root.Position - obj.Position).Magnitude
 
-			if root then
-				for _, gen in ipairs(gens:GetChildren()) do
-					if gen:IsA("Model") and not isFinished(gen) and not isBusy(gen) then
-						local pos = getTp(gen)
-
-						if pos then
-							local d = (root.Position - pos.Position).Magnitude
-
-							if d < dist then
-								dist = d
-								closest = gen
+								if d < dist then
+									dist = d
+									closest = gen
+								end
 							end
 						end
+					end
+
+					if closest then
+						processGenerator(closest)
 					end
 				end
 			end
 
-			if closest then
-				processGenerator(closest)
-				task.wait(.3)
-			end
+			task.wait(.25)
 		end
 	end)
 
 	return {
 		features = {
-			{type = "section", name = "Auto Gens"},
+			{type = "section", name = "Generators"},
 			{
 				type = "toggle",
 				name = "Auto Gens",
 				default = false,
-				callback = function(on)
-					state.autoGens = on
-					ctx.notify(on and "Auto Gens ON" or "Auto Gens OFF")
+				callback = function(v)
+					state.autoGens = v
+					ctx.notify(v and "Auto Gens ON" or "Auto Gens OFF")
 				end,
 			},
 			{
 				type = "toggle",
 				name = "Auto Teleport",
 				default = true,
-				callback = function(on)
-					state.autoTeleport = on
+				callback = function(v)
+					state.autoTeleport = v
 				end,
 			},
-			{type = "section", name = "Skillcheck"},
+			{type = "section", name = "Skillchecks"},
 			{
 				type = "toggle",
 				name = "Auto Skillcheck",
 				default = false,
-				callback = function(on)
-					state.autoSkillcheck = on
-					ctx.notify(on and "Auto Skillcheck ON" or "Auto Skillcheck OFF")
+				callback = function(v)
+					state.autoSkillcheck = v
+					ctx.notify(v and "Auto Skillcheck ON" or "Auto Skillcheck OFF")
 				end,
 			},
 		},
