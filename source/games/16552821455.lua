@@ -1,4 +1,4 @@
---hii
+--hiiiiy
 return function(ctx)
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -76,13 +76,13 @@ return function(ctx)
 				local pp = att and att:FindFirstChildOfClass("ProximityPrompt")
 
 				if pp then
-					return obj, pp
+					return obj
 				end
 			end
 		end
 	end
 
-	local function dist(gen)
+	local function getDist(gen)
 		local root = getRoot()
 		local obj = getAnySlot(gen)
 
@@ -103,35 +103,40 @@ return function(ctx)
 		if not root then return end
 
 		if state.autoTeleport then
-			root.CFrame = obj.CFrame * CFrame.new(0, 0, 2.5)
+			root.CFrame = obj.CFrame * CFrame.new(0, 0, 2)
 			root.AssemblyLinearVelocity = Vector3.zero
-			task.wait(.15)
+			root.AssemblyAngularVelocity = Vector3.zero
+			task.wait(.3)
 		end
 
 		fireproximityprompt(pp)
 
 		local start = tick()
 
-		while state.autoGens and gen.Parent and tick() - start < state.genTimeout do
-			if isFinished(gen) then
+		while state.autoGens and gen.Parent and tick() - start < 3 do
+			local char = plr.Character
+			local decoding = char and char:FindFirstChild("Decoding")
+
+			if decoding and decoding.Value == gen then
+				break
+			end
+
+			task.wait(.1)
+		end
+
+		local char = plr.Character
+		local decoding = char and char:FindFirstChild("Decoding")
+
+		if not decoding or decoding.Value ~= gen then
+			return
+		end
+
+		while state.autoGens and gen.Parent and not isFinished(gen) do
+			if decoding.Value ~= gen then
 				return
 			end
 
-			local decoding = plr.Character and plr.Character:FindFirstChild("Decoding")
-
-			if decoding and decoding.Value == gen then
-				task.wait(.2)
-			else
-				task.wait(.5)
-
-				if not isFinished(gen) then
-					local _, pp2 = getSlot(gen)
-
-					if pp2 then
-						fireproximityprompt(pp2)
-					end
-				end
-			end
+			task.wait(.2)
 		end
 	end
 
@@ -178,6 +183,13 @@ return function(ctx)
 				continue
 			end
 
+			local char = plr.Character
+			local decoding = char and char:FindFirstChild("Decoding")
+
+			if decoding and decoding.Value then
+				continue
+			end
+
 			local closest
 			local closestDist = math.huge
 
@@ -186,7 +198,7 @@ return function(ctx)
 					local _, pp = getSlot(gen)
 
 					if pp then
-						local d = dist(gen)
+						local d = getDist(gen)
 
 						if d < closestDist then
 							closest = gen
