@@ -123,109 +123,52 @@ return function(ctx)
         return false
     end
 
-    -- SKILL CHECK LOGIC
-    
-    local function detectSkillCheckType()
-        -- We look for clues in the ReplicatedStorage events or UI to determine type
-        local events = ReplicatedStorage:FindFirstChild("Events")
-        if not events then return "unknown" end
-        
-        -- Often the skill check type is sent via an event before it starts
-        -- Check if there's a specific event for skill check updates that might contain metadata
-        local skillcheckEvent = events:FindFirstChild("SkillcheckUpdate")
-        if skillcheckEvent then
-            -- We can't easily read the 'type' from the server without listening to every call,
-            -- but we can infer from the UI elements present during the check.
-            return inferFromUI()
-        end
-        return "unknown"
-    end
+    local HudPort = require(ReplicatedStorage.SharedUtils.HudPort)
+    local skillchecks = HudPort.get("Skillchecks")
+    local tapping = false
 
-    local function inferFromUI()
-        local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-        local hasCircle = false
-        local hasTreadmill = false
-        local hasHorizontal = false
-
-        for _, gui in ipairs(playerGui:GetChildren()) do
-            for _, d in ipairs(gui:GetDescendants()) do
-                local name = d.Name:lower()
-                if d:IsA("ImageLabel") or d:IsA("TextLabel") then
-                    if name:find("circle") or name:find("target") then hasCircle = true end
-                    if name:find("treadmill") or name:find("tap") then hasTreadmill = true end
-                    if name:find("zone") or name:find("judge") or name:find("slider") then hasHorizontal = true end
-                end
-            end
-        end
-
-        if hasCircle then return "circle" end
-        if hasTreadmill then return "treadmill" end
-        if hasHorizontal then return "horizontal" end
-        return "horizontal" -- Default fallback
-    end
-
-    local function handleSkillCheck(type)
-        if type == "horizontal" then
-            -- Strategy: Click the center of the screen or the judge line if visible
-            -- Or just spam click rapidly as horizontal checks often accept fast inputs
-            local x, y = UDim2.new(0.5, 0, 0.5, 0)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-        
-        elseif type == "treadmill" then
-            -- Strategy: Rapid tap
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-            
-        elseif type == "circle" then
-            -- Strategy: Try to find the circle UI element and click its center
-            local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-            for _, gui in ipairs(playerGui:GetChildren()) do
-                for _, d in ipairs(gui:GetDescendants()) do
-                    local n = d.Name:lower()
-                    if (n:find("circle") or n:find("target")) and d:IsA("ImageButton") and d.Visible then
-                        local absX = d.AbsolutePosition.X + d.AbsoluteSize.X / 2
-                        local absY = d.AbsolutePosition.Y + d.AbsoluteSize.Y / 2
-                        VirtualInputManager:SendMouseButtonEvent(absX, absY, 0, true, game, 0)
-                        VirtualInputManager:SendMouseButtonEvent(absX, absY, 0, false, game, 0)
-                        return
-                    end
-                end
-            end
-            -- Fallback: Click center
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-            
-        else
-            -- Generic fallback: Spam click
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-        end
+    local function tap()
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
     end
 
     local function setupSkillcheck()
         if state.skillcheckBound then return end
         state.skillcheckBound = true
 
-        local events = ReplicatedStorage:FindFirstChild("Events")
-        local skillcheck = events and events:FindFirstChild("SkillcheckUpdate")
-        
-        if skillcheck then
-            skillcheck.OnClientEvent:Connect(function(data)
-                if not state.autoSkillcheck then return end
-                
-                -- Determine type based on incoming data or UI inference
-                local skType = "horizontal"
-                if data and type(data) == "table" and data.type then
-                    skType = data.type
-                else
-                    skType = detectSkillCheckType()
+        RunService.RenderStepped:Connect(function()
+            if not state.autoSkillcheck then
+                tapping = false
+                return
+            end
+
+            local horizontal = skillchecks:get("horizontal")
+            local judge = skillchecks:get("horizontalJudge")
+            local prompt = skillchecks:get("promptType")
+
+            state.currentSkillCheckType = prompt
+
+            if horizontal and judge then
+                local good, great = judge()
+                if great and not tapping then
+                    tapping = true
+                    state.lastSkillCheckTime = os.clock()
+                    skillchecks:fire("tap")
+                elseif not great then
+                    tapping = false
                 end
+                return
+            end
 
-                state.currentSkillCheckType = skType
-                state.lastSkillCheckTime = os.clock()
+            if prompt == "treadmillTap" then
+                tap()
+            end
+        end)
+    end
 
-                task.spawn(function()
+    setupSkillcheck()
+
+    task.spawn(function()
                     -- Small delay to ensure UI is ready
                     task.wait(0.05)
                     
