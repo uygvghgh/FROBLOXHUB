@@ -1,4 +1,4 @@
---hiiiiy
+--786
 return function(ctx)
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -59,8 +59,10 @@ return function(ctx)
 				local att = obj:FindFirstChild("Attachment")
 				local pp = att and att:FindFirstChildOfClass("ProximityPrompt")
 
-				if pp and pp.Enabled and (not active or not active.Value or active.Value == plr.Character) then
-					return obj, pp, active
+				if pp and pp.Enabled then
+					if not active or not active.Value or active.Value == plr.Character then
+						return obj, pp, active
+					end
 				end
 			end
 		end
@@ -72,12 +74,7 @@ return function(ctx)
 			local obj = gen:FindFirstChild(name)
 
 			if obj then
-				local att = obj:FindFirstChild("Attachment")
-				local pp = att and att:FindFirstChildOfClass("ProximityPrompt")
-
-				if pp then
-					return obj
-				end
+				return obj
 			end
 		end
 	end
@@ -93,50 +90,81 @@ return function(ctx)
 		return (root.Position - obj.Position).Magnitude
 	end
 
+	-- Fix: Teleport using PivotTo instead of directly modifying HRP.CFrame
+	local function teleportTo(gen)
+		local char = plr.Character
+		local obj = getAnySlot(gen)
+		if not char or not obj then return false end
+
+		-- Use PivotTo to move the entire model, ensuring synchronization
+		local targetCFrame = obj.CFrame * CFrame.new(0, 0, 2)
+		char:PivotTo(targetCFrame)
+
+		-- Zero velocity to prevent inertia from pulling back
+		local root = getRoot()
+		if root then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+
+		task.wait(0.2)
+		return true
+	end
+
 	local function processGen(gen)
 		if isFinished(gen) then return end
 
 		local obj, pp = getSlot(gen)
 		if not obj or not pp then return end
 
-		local root = getRoot()
-		if not root then return end
-
 		if state.autoTeleport then
-			root.CFrame = obj.CFrame * CFrame.new(0, 0, 2)
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-			task.wait(.3)
+			teleportTo(gen)
 		end
 
+		-- Trigger the prompt
 		fireproximityprompt(pp)
 
+		-- Fix: No longer rely on Decoding attribute, instead check generation progress
 		local start = tick()
+		local lastAmount = gen.Stats.CurrentAmount.Value
 
 		while state.autoGens and gen.Parent and tick() - start < 3 do
+			local currentAmount = gen.Stats.CurrentAmount.Value
+
+			-- If progress value has changed, it indicates successful participation in generation
+			if currentAmount > lastAmount then
+				break
+			end
+
+			-- Also check Decoding as an optional condition
 			local char = plr.Character
 			local decoding = char and char:FindFirstChild("Decoding")
-
 			if decoding and decoding.Value == gen then
 				break
 			end
 
-			task.wait(.1)
+			task.wait(0.15)
 		end
 
+		-- Check if generation has started: either progress changed or Decoding points to this generator
 		local char = plr.Character
 		local decoding = char and char:FindFirstChild("Decoding")
+		local currentAmount = gen.Stats.CurrentAmount.Value
+		local started = (currentAmount > lastAmount) or (decoding and decoding.Value == gen)
 
-		if not decoding or decoding.Value ~= gen then
+		if not started then
 			return
 		end
 
+		-- Wait for generation to complete
 		while state.autoGens and gen.Parent and not isFinished(gen) do
-			if decoding.Value ~= gen then
+			-- If Decoding attribute exists and is no longer this generator, exit
+			local decodingNow = char and char:FindFirstChild("Decoding")
+			if decodingNow and decodingNow.Value ~= nil and decodingNow.Value ~= gen then
 				return
 			end
 
-			task.wait(.2)
+			task.wait(0.2)
 		end
 	end
 
@@ -178,7 +206,7 @@ return function(ctx)
 	end)
 
 	task.spawn(function()
-		while task.wait(.25) do
+		while task.wait(0.25) do
 			if not state.autoGens then
 				continue
 			end
